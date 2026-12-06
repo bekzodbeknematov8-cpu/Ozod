@@ -167,7 +167,7 @@ const CAT_ICON={'Maosh':'💼','Biznes':'🏪','Frilans':'💻','Sovgʻa':'🎁'
 /* ====== Hisob-kitob ====== */
 function txInMonth(k){
   const cur=mkey(new Date());
-  return S.tx.filter(t=>{const tk=t.date.slice(0,7);if(tk===k)return true;return t.recurring&&tk<k&&k<=cur;})
+  return S.tx.filter(t=>{const tk=t.date.slice(0,7);if(tk===k)return true;return t.recurring&&tk<k&&k<=cur&&(!t.until||k<=t.until);})
     .map(t=>t.date.slice(0,7)===k?t:{...t,virtual:true});
 }
 function monthTotals(k){let inc=0,exp=0;const cats={};txInMonth(k).forEach(t=>{if(t.type==='income')inc+=t.amount;else{exp+=t.amount;cats[t.category]=(cats[t.category]||0)+t.amount;}});return{inc,exp,bal:inc-exp,cats};}
@@ -311,15 +311,31 @@ function viewDebts(){
   return h;
 }
 
+function txRow(x,k){
+  const day=x.virtual?'':x.date.slice(8)+'-'+MSHORT[+x.date.slice(5,7)-1].toLowerCase();
+  const rec=x.recurring?'<span class="chip" style="margin-left:4px">↻ har oy</span>':'';
+  return`<div class="item" data-act="editTx" data-id="${x.id}" data-m="${k}" style="cursor:pointer"><div class="ava">${CAT_ICON[x.category]||'📦'}</div><div class="grow"><div class="ttl">${esc(x.note||x.category)}</div><div class="sub">${esc(x.category)}${day?' · '+day:''}${rec}</div></div><div style="text-align:right"><b class="${x.type==='income'?'g':'r'}">${x.type==='income'?'+':'−'}${short(x.amount)}</b><div class="sub" style="font-size:12px">✎ tahrirlash</div></div></div>`;
+}
 function viewMoney(){
-  const k=moneyMonth;const t=monthTotals(k);const list=txInMonth(k).sort((a,b)=>b.date.localeCompare(a.date));
+  const k=moneyMonth;const t=monthTotals(k);const all=txInMonth(k).sort((a,b)=>b.date.slice(8).localeCompare(a.date.slice(8)));
+  const sal=all.filter(x=>x.type==='income'&&x.category==='Maosh');
+  const inc=all.filter(x=>x.type==='income'&&x.category!=='Maosh');
+  const exp=all.filter(x=>x.type==='expense');
+  const sum=a=>a.reduce((s,x)=>s+x.amount,0);
   let h=`<div class="mnav"><button class="iconbtn" data-act="mprev">‹</button><b>${mLabel(k)}</b><button class="iconbtn" data-act="mnext">›</button></div>
   <div class="grid3"><div class="stat"><div class="label">Daromad</div><div class="v g">${short(t.inc)}</div></div><div class="stat"><div class="label">Xarajat</div><div class="v r">${short(t.exp)}</div></div><div class="stat"><div class="label">Qoldiq</div><div class="v ${t.bal>=0?'':'r'}">${short(t.bal)}</div></div></div>`;
+  // Maosh
+  h+=`<h2>💼 Oylik maosh</h2>`;
+  if(sal.length)h+=`<div class="card hero list">${sal.map(x=>txRow(x,k)).join('')}${sal.length>1?`<div class="row between" style="padding-top:10px"><span class="sub">Jami maosh</span><b class="g">${money(sum(sal))}</b></div>`:''}</div>`;
+  else h+=`<div class="card empty" style="padding:18px"><div class="sub" style="margin-bottom:10px">Maosh kiritilmagan</div><button class="btn pri" data-act="addSalary">+ Maosh qoʻshish</button></div>`;
+  // Kirimlar
+  h+=`<div class="row between" style="margin:22px 4px 10px"><b style="font-size:17px">➕ Kirimlar</b><button class="btn sm" data-act="addTxI">+ Kirim</button></div>`;
+  h+=inc.length?`<div class="card list">${inc.map(x=>txRow(x,k)).join('')}<div class="row between" style="padding-top:10px"><span class="sub">Jami</span><b class="g">${money(sum(inc))}</b></div></div>`:`<div class="card empty" style="padding:16px">Qoʻshimcha kirim yoʻq</div>`;
+  // Chiqimlar
+  h+=`<div class="row between" style="margin:22px 4px 10px"><b style="font-size:17px">➖ Chiqimlar</b><button class="btn sm" data-act="addTxE">+ Chiqim</button></div>`;
+  h+=exp.length?`<div class="card list">${exp.map(x=>txRow(x,k)).join('')}<div class="row between" style="padding-top:10px"><span class="sub">Jami</span><b class="r">${money(sum(exp))}</b></div></div>`:`<div class="card empty" style="padding:16px">Bu oyda chiqim yoʻq</div>`;
   const cats=Object.entries(t.cats).sort((a,b)=>b[1]-a[1]);
   if(cats.length){const mx=cats[0][1];h+=`<h2>Xarajatlar toifasi</h2><div class="card">${cats.map(([c,v])=>`<div style="margin:8px 0 12px"><div class="row between" style="margin-bottom:6px"><span>${CAT_ICON[c]||'📦'} ${esc(c)}</span><span class="sub">${money(v)} · ${Math.round(v/t.exp*100)}%</span></div><div class="bar"><i style="width:${(v/mx*100).toFixed(1)}%;background:linear-gradient(90deg,#fb7185,#fbbf24)"></i></div></div>`).join('')}</div>`;}
-  h+=`<h2>Yozuvlar</h2>`;
-  if(!list.length)return h+`<div class="card empty"><div class="e">🧾</div>Bu oyda yozuv yoʻq<div class="btns" style="justify-content:center"><button class="btn pri" data-act="addTx">+ Qoʻshish</button></div></div>`;
-  h+=`<div class="card list">${list.map(x=>`<div class="item"><div class="ava">${CAT_ICON[x.category]||'📦'}</div><div class="grow"><div class="ttl">${esc(x.note||x.category)}</div><div class="sub">${esc(x.category)} · ${x.virtual?'↻ har oy':x.date.slice(8)+'-'+MSHORT[+x.date.slice(5,7)-1].toLowerCase()}${x.recurring&&!x.virtual?' · ↻':''}</div></div><div style="text-align:right"><b class="${x.type==='income'?'g':'r'}">${x.type==='income'?'+':'−'}${short(x.amount)}</b>${x.virtual?'':`<div><button class="btn sm" style="padding:3px 8px;margin-top:4px" data-act="editTx" data-id="${x.id}">✎</button></div>`}</div></div>`).join('')}</div>`;
   return h;
 }
 
@@ -423,24 +439,46 @@ function histSheet(id){
   const d=S.debts.find(x=>x.id===id);const ps=[...(d.payments||[])].sort((a,b)=>b.date.localeCompare(a.date));
   openSheet(`<h3>${esc(d.name)} — toʻlovlar tarixi</h3><div class="list">${ps.map(p=>`<div class="item"><div class="ava">💳</div><div class="grow">${p.date}</div><b class="g">${money(p.amount)}</b></div>`).join('')||'<div class="empty">Hali toʻlov yoʻq</div>'}</div><div class="sub" style="margin-top:10px">Jami toʻlangan: <b>${money(ps.reduce((s,p)=>s+p.amount,0))}</b></div>`);
 }
-let txType='expense';
-function txForm(id){
-  const t=S.tx.find(x=>x.id===id)||{type:txType,date:ymd(new Date())};txType=t.type;
+let txType='expense';let editMonth=null;
+function dayIn(k,day){const[y,m]=k.split('-').map(Number);const last=new Date(y,m,0).getDate();return`${k}-${pad(Math.min(+day||1,last))}`;}
+function txForm(id,preset){
+  preset=preset||{};
+  const t=S.tx.find(x=>x.id===id)||{type:preset.type||txType,date:ymd(new Date()),category:preset.category,recurring:!!preset.recurring,note:preset.note||''};
+  txType=t.type;
+  const em=editMonth||t.date.slice(0,7);
+  const split=!!(id&&t.recurring&&t.date.slice(0,7)<em); // oldingi oydan kelgan takroriy yozuv
+  const shownDate=split?dayIn(em,t.date.slice(8)):t.date;
   const cats=t.type==='income'?INC_CATS:EXP_CATS;
-  openSheet(`<h3>${id?'Tahrirlash':'Yangi yozuv'}</h3><form onsubmit="event.preventDefault();saveTx('${id||''}')">
-  <div class="seg"><button type="button" class="${t.type==='expense'?'on':''}" data-act="txType" data-v="expense" data-id="${id||''}">➖ Xarajat</button><button type="button" class="${t.type==='income'?'on':''}" data-act="txType" data-v="income" data-id="${id||''}">➕ Daromad</button></div>
-  <label class="f"><span>Summa *</span><input class="i" id="tAmt" inputmode="decimal" required value="${t.amount??''}" autofocus></label>
+  openSheet(`<h3>${id?'Tahrirlash':preset.title||'Yangi yozuv'}</h3><form onsubmit="event.preventDefault();saveTx('${id||''}')">
+  <div class="seg" id="typeSeg"><button type="button" class="${t.type==='expense'?'on':''}" data-act="txType" data-v="expense">➖ Chiqim</button><button type="button" class="${t.type==='income'?'on':''}" data-act="txType" data-v="income">➕ Kirim</button></div>
+  ${split?`<div class="alert yel" style="margin-bottom:12px"><span>↻</span><div class="sub" style="color:var(--text)">Bu har oy takrorlanadigan yozuv. Oʻzgarish <b>${mLabel(em)}</b> dan boshlab kuchga kiradi, oldingi oylar oʻzgarmaydi.</div></div>`:''}
+  <label class="f"><span>Summa *</span><input class="i" id="tAmt" inputmode="decimal" required value="${t.amount??''}"></label>
   <label class="f"><span>Toifa</span><select class="i" id="tCat">${cats.map(c=>`<option ${c===t.category?'selected':''}>${c}</option>`).join('')}</select></label>
   <label class="f"><span>Izoh</span><input class="i" id="tNote" value="${esc(t.note||'')}" placeholder="Ixtiyoriy"></label>
-  <label class="f"><span>Sana</span><input class="i" id="tDate" type="date" value="${t.date}"></label>
+  <label class="f"><span>Sana</span><input class="i" id="tDate" type="date" value="${shownDate}"></label>
   <label class="check"><input type="checkbox" id="tRec" ${t.recurring?'checked':''}> Har oy takrorlanadi (maosh, ijara, kommunal…)</label>
-  <button class="btn pri full">Saqlash</button>${id?`<button type="button" class="btn danger full" style="margin-top:8px" data-act="delTx" data-id="${id}">Oʻchirish</button>`:''}</form>`);
+  <button class="btn pri full">Saqlash</button>${id?`<button type="button" class="btn danger full" style="margin-top:8px" data-act="delTx" data-id="${id}">${split?'Shu oydan boshlab toʻxtatish':'Oʻchirish'}</button>`:''}</form>`);
 }
 function saveTx(id){
   const o={type:txType,amount:num($('#tAmt').value),category:$('#tCat').value,note:$('#tNote').value.trim(),date:$('#tDate').value||ymd(new Date()),recurring:$('#tRec').checked};
   if(o.amount<=0){toast('Summani kiriting');return;}
-  if(id)Object.assign(S.tx.find(x=>x.id===id),o);else S.tx.push({id:uid(),...o});
-  save();closeSheet();moneyMonth=o.date.slice(0,7);render();toast('Saqlandi ✅');
+  const old=id&&S.tx.find(x=>x.id===id);
+  if(old){
+    const em=editMonth||old.date.slice(0,7);
+    if(old.recurring&&old.date.slice(0,7)<em){
+      // eski yozuv oldingi oyda tugaydi, shu oydan yangisi boshlanadi
+      const prevUntil=old.until;old.until=addMonths(em,-1);
+      const n={id:uid(),...o};if(o.recurring&&prevUntil&&prevUntil>=em)n.until=prevUntil;
+      S.tx.push(n);
+    }else{Object.assign(old,o);if(!o.recurring)delete old.until;}
+  }else S.tx.push({id:uid(),...o});
+  editMonth=null;save();closeSheet();moneyMonth=o.date.slice(0,7);render();toast('Saqlandi ✅');
+}
+function delTx(id){
+  const t=S.tx.find(x=>x.id===id);if(!t)return;const em=editMonth||t.date.slice(0,7);
+  if(t.recurring&&t.date.slice(0,7)<em){t.until=addMonths(em,-1);toast(mLabel(em)+' dan toʻxtatildi');}
+  else{S.tx=S.tx.filter(x=>x.id!==id);toast('Oʻchirildi');}
+  editMonth=null;save();closeSheet();render();
 }
 
 /* ====== Kalendar (.ics) eslatmalari ====== */
@@ -567,11 +605,11 @@ document.addEventListener('click',e=>{
   const a=el.dataset.act,id=el.dataset.id;
   switch(a){
     case'settings':go('settings');break;
-    case'fab':if(route==='debts')debtForm();else if(route==='money')txForm();else openSheet(`<h3>Nima qoʻshamiz?</h3><div class="grid2"><button class="btn" data-act="addTxE">➖ Xarajat</button><button class="btn" data-act="addTxI">➕ Daromad</button><button class="btn" data-act="addDebt">💳 Qarz</button><button class="btn" data-act="payPick">✅ Qarz toʻlovi</button></div>`);break;
+    case'fab':if(route==='debts')debtForm();else if(route==='money'){editMonth=null;openSheet(`<h3>Nima qoʻshamiz?</h3><div class="grid2"><button class="btn" data-act="addTxE">➖ Chiqim</button><button class="btn" data-act="addTxI">➕ Kirim</button><button class="btn" data-act="addSalary" style="grid-column:1/-1">💼 Oylik maosh</button></div>`);}else openSheet(`<h3>Nima qoʻshamiz?</h3><div class="grid2"><button class="btn" data-act="addTxE">➖ Xarajat</button><button class="btn" data-act="addTxI">➕ Daromad</button><button class="btn" data-act="addDebt">💳 Qarz</button><button class="btn" data-act="payPick">✅ Qarz toʻlovi</button></div>`);break;
     case'addDebt':closeSheet();setTimeout(()=>debtForm(),10);break;
-    case'addTx':txType='expense';txForm();break;
-    case'addTxE':txType='expense';txForm();break;
-    case'addTxI':txType='income';txForm();break;
+    case'addTx':editMonth=null;txType='expense';txForm();break;
+    case'addTxE':editMonth=null;txType='expense';txForm(null,{type:'expense'});break;
+    case'addTxI':editMonth=null;txType='income';txForm(null,{type:'income'});break;
     case'payPick':{const ds=activeDebts();if(!ds.length){closeSheet();toast('Faol qarz yoʻq');break;}openSheet(`<h3>Qaysi qarzga toʻlov?</h3><div class="list">${ds.map(d=>`<div class="item" data-act="pay" data-id="${d.id}" style="cursor:pointer"><div class="ava">💳</div><div class="grow"><div class="ttl">${esc(d.name)}</div><div class="sub">${money(d.remaining)}</div></div>›</div>`).join('')}</div>`);break;}
     case'editDebt':debtForm(id);break;
     case'delDebt':askConfirm('Bu qarz oʻchirilsinmi?',()=>{S.debts=S.debts.filter(x=>x.id!==id);save();render();});break;
@@ -581,12 +619,11 @@ document.addEventListener('click',e=>{
     case'hist':histSheet(id);break;
     case'ics':{const d=S.debts.find(x=>x.id===id);downloadIcs([d],'ozod-'+d.name.replace(/[^\w-]+/g,'_')+'.ics');break;}
     case'icsAll':downloadIcs(activeDebts(),'ozod-qarzlar.ics');break;
-    case'editTx':txForm(id);break;
-    case'delTx':S.tx=S.tx.filter(x=>x.id!==id);save();closeSheet();render();break;
-    case'txType':{txType=el.dataset.v;const keep={amt:$('#tAmt').value,note:$('#tNote').value,date:$('#tDate').value,rec:$('#tRec').checked};txForm(id||undefined);
-      $('#tAmt').value=keep.amt;$('#tNote').value=keep.note;$('#tDate').value=keep.date;$('#tRec').checked=keep.rec;
-      document.querySelectorAll('.seg [data-act="txType"]').forEach(b=>b.classList.toggle('on',b.dataset.v===txType));
-      const cats=txType==='income'?INC_CATS:EXP_CATS;$('#tCat').innerHTML=cats.map(c=>`<option>${c}</option>`).join('');break;}
+    case'editTx':editMonth=el.dataset.m||null;txForm(id);break;
+    case'delTx':delTx(id);break;
+    case'addSalary':editMonth=null;txForm(null,{type:'income',category:'Maosh',recurring:true,note:'Oylik maosh',title:'Oylik maosh'});break;
+    case'txType':{txType=el.dataset.v;document.querySelectorAll('#typeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.v===txType));
+      const cur=$('#tCat').value;const cats=txType==='income'?INC_CATS:EXP_CATS;$('#tCat').innerHTML=cats.map(c=>`<option ${c===cur?'selected':''}>${c}</option>`).join('');break;}
     case'mprev':moneyMonth=addMonths(moneyMonth,-1);render();break;
     case'mnext':moneyMonth=addMonths(moneyMonth,1);render();break;
     case'strat':S.settings.strategy=el.dataset.v;save();render();break;
